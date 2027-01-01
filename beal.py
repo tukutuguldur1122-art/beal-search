@@ -8,10 +8,12 @@ A counterexample is a solution with gcd(A, B, C) == 1. Finding one is
 worth $1,000,000 and is not going to happen here -- the conjecture has
 survived searches far past anything this script reaches. What a run does
 show is that the machinery works, by turning up the known gcd > 1
-solutions (3^3 + 6^3 = 3^5, 2^9 + 8^3 = 2^10, ...).
+solutions (3^3 + 6^3 = 3^5, 7^3 + 7^4 = 14^3, ...).
 """
 
 import argparse
+import os
+import sys
 import time
 from math import gcd
 
@@ -118,8 +120,10 @@ def self_check():
 def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--max-base", type=int, default=3000)
-    p.add_argument("--max-exp", type=int, default=40)
+    p.add_argument("--max-base", type=int, default=3000,
+                   help="largest A and B to try (default 3000)")
+    p.add_argument("--max-exp", type=int, default=40,
+                   help="largest x and y to try (default 40)")
     p.add_argument("--limit", type=bound, default=10 ** 11,
                    help="largest A^x + B^y considered (default 1e11)")
     p.add_argument("--self-check", action="store_true")
@@ -146,4 +150,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BrokenPipeError:
+        # piped into head/less and the reader went away; not an error here
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(0)
