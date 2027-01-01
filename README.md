@@ -1,7 +1,7 @@
 # beal-search
 
-Brute-force search for a counterexample to the Beal conjecture. Standard library
-only, self-verifying, and — as expected — it finds nothing.
+Brute-force search for a counterexample to the Beal conjecture. Self-verifying,
+vectorised, and — as expected — it finds nothing.
 
 ## The conjecture
 
@@ -19,7 +19,8 @@ which is a decent illustration of why the conjecture looks true.
 
 ## Use
 
-No install, no dependencies.
+No install. NumPy is optional: present, it runs a vectorised path ~25x faster;
+absent, it falls back to the pure-stdlib one. Both produce byte-identical output.
 
 ```
 $ python3 beal.py
@@ -30,7 +31,7 @@ $ python3 beal.py
 ...
 
 bases <= 3000, exponents 3..40, sums <= 1e+11
-130 solutions, 0 counterexamples, 0.5s
+130 solutions, 0 counterexamples, 0.0s (search_fast)
 ```
 
 ```
@@ -65,6 +66,15 @@ sorted list of `A^x` terms, and run one upper-triangular pass that breaks as soo
 as the sum exceeds the limit. No integer nth-root extraction, no float rounding,
 no precision games.
 
+**A modular sieve does the rejecting.** Profiling the scalar version showed 43
+million dictionary lookups and essentially nothing else — the pair loop *is* the
+program. `search_fast()` vectorises it: every `C^z` marks its residue mod 2^20,
+and a sum landing on an unmarked residue cannot be a perfect power, so it is
+discarded with one array lookup instead of a hash probe. Sound by construction —
+a real hit is in the table, so its residue is marked — and false positives are
+harmless, since `searchsorted` rejects them. That is worth ~25x, after which the
+loop is memory-bandwidth bound rather than interpreter bound.
+
 ## The self-check
 
 A search that finds nothing proves only that it is broken. `self_check()` runs
@@ -72,15 +82,23 @@ before *every* search — it costs 0.1 ms — and asserts that the machinery
 recovers `3^3 + 6^3 = 3^5` and `7^3 + 7^4 = 14^3`, that every solution in range
 has `gcd > 1`, and that row count equals distinct-equation count.
 
+It also runs `search_fast()` and `search()` against each other and requires
+byte-identical output, at three limits chosen by mutation testing rather than at
+random: `16`, where a solution lands exactly on the limit; `2000000`, where the
+sieve first admits false positives and a sum above the largest known power must
+not index off the end of the array; and `1e10` for bulk agreement. A wide random
+range misses all three.
+
 Break any of those and the script aborts before doing a single pass.
 
 ## Scaling
 
-| `--max-base` | `--limit` | solutions | time |
-|---|---|---|---|
-| 3,000 | 1e11 | 130 | 0.5s |
-| 20,000 | 1.6e13 | 301 | 20s |
+| `--max-base` | `--limit` | solutions | stdlib | vectorised |
+|---|---|---|---|---|
+| 3,000 | 1e11 | 130 | 0.5s | 0.04s |
+| 20,000 | 1.6e13 | 301 | 20s | 0.8s |
+| 100,000 | 1e15 | 596 | not run | 29s |
 
-Quadratic in the number of bases, because the cost is the pair loop rather than
-the lookups. Pushing meaningfully further means vectorising that loop with NumPy
-and then leaving Python altogether — not a patch, a rewrite.
+Still quadratic in the number of bases — the sieve buys a constant factor, not a
+better exponent, so ~25x in time is only ~5x in reachable bases. Going further
+means leaving Python, and even then the published search bounds are far ahead.

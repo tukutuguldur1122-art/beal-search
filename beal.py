@@ -88,6 +88,63 @@ def search(max_base, max_exp, limit):
                 yield A, x, B, y, C, z, gcd(gcd(A, B), C)
 
 
+SIEVE = 1 << 20  # power of two so the modulus is a bitwise AND
+
+
+def search_fast(max_base, max_exp, limit):
+    """Vectorised twin of search(): identical yields, in identical order.
+
+    A modular sieve does the rejecting. Every C^z in the table marks its
+    residue mod SIEVE, so a sum landing on an unmarked residue cannot be a
+    perfect power and is dropped without a lookup. Sound by construction:
+    a real hit is in the table, so its residue is marked. False positives
+    are fine -- searchsorted rejects them.
+    """
+    import numpy as np
+
+    table = power_table(limit)
+    ts = terms(max_base, max_exp, limit)
+    vals = np.fromiter((v for v, _, _ in ts), dtype=np.int64, count=len(ts))
+    meta = [(b, e) for _, b, e in ts]
+    pk = np.fromiter(sorted(table), dtype=np.int64, count=len(table))
+    ok = np.zeros(SIEVE, dtype=bool)
+    ok[pk & (SIEVE - 1)] = True
+    assert ok[pk & (SIEVE - 1)].all(), "sieve fails to mark a real power"
+    last = len(pk) - 1
+
+    for i in range(len(vals)):
+        ax = int(vals[i])
+        if 2 * ax > limit:
+            break
+        rest = vals[i:]
+        hi = int(np.searchsorted(rest, limit - ax, side="right"))
+        if not hi:
+            continue
+        sums = rest[:hi] + ax
+        keep = np.nonzero(ok[sums & (SIEVE - 1)])[0]
+        if not len(keep):
+            continue
+        cand = sums[keep]
+        idx = np.searchsorted(pk, cand)
+        np.minimum(idx, last, out=idx)
+        A, x = meta[i]
+        for k in keep[pk[idx] == cand]:
+            B, y = meta[i + int(k)]
+            C, z = table[int(sums[k])]
+            yield A, x, B, y, C, z, gcd(gcd(A, B), C)
+
+
+def pick_search(limit):
+    """search_fast when numpy is importable and sums stay inside int64."""
+    if limit < 1 << 62:  # sums reach 2 * limit
+        try:
+            import numpy  # noqa: F401
+            return search_fast
+        except ImportError:
+            pass
+    return search
+
+
 def bound(s):
     """Parse a --limit: exact for plain integers of any size, 1e13 still works."""
     try:
@@ -112,6 +169,15 @@ def self_check():
     assert len({(A ** x, B ** y) for A, x, B, y, *_ in hits}) == len(hits), \
         "duplicate representations leaked into the output"
     assert all(g > 1 for *_, g in hits), "counterexample in the check range?!"
+    fast = pick_search(10 ** 7)
+    if fast is not search:
+        # Boundaries located by mutation testing; a wide random range misses
+        # all three. 16: a solution landing exactly on the limit. 2000000:
+        # past SIEVE the filter admits false positives, and a sum above the
+        # largest power must not index off the end. 1e10: bulk agreement.
+        for mb, me, lim in ((60, 10, 16), (300, 12, 2_000_000), (900, 20, 10 ** 10)):
+            assert list(fast(mb, me, lim)) == list(search(mb, me, lim)), \
+                f"search_fast disagrees with search at limit={lim}"
     found = {(A, x, B, y): g for A, x, B, y, C, z, g in hits}
     assert found.get((3, 3, 6, 3)) == 3, found   # 27 + 216 = 243 = 3^5
     assert found.get((7, 3, 7, 4)) == 7, found   # 343 + 2401 = 2744 = 14^3
@@ -136,7 +202,8 @@ def main():
 
     t0 = time.time()
     total = counterexamples = 0
-    for A, x, B, y, C, z, g in search(a.max_base, a.max_exp, a.limit):
+    runner = pick_search(a.limit)
+    for A, x, B, y, C, z, g in runner(a.max_base, a.max_exp, a.limit):
         total += 1
         tag = "COUNTEREXAMPLE" if g == 1 else f"gcd={g}"
         if g == 1:
@@ -146,7 +213,8 @@ def main():
     print(f"\nbases <= {a.max_base}, exponents 3..{a.max_exp}, sums <= {a.limit:.3g}")
     print("one row per numeric equation; bases are the smallest representation "
           "(largest exponent) and gcd is that representation's")
-    print(f"{total} solutions, {counterexamples} counterexamples, {time.time() - t0:.1f}s")
+    print(f"{total} solutions, {counterexamples} counterexamples, "
+          f"{time.time() - t0:.1f}s ({runner.__name__})")
 
 
 if __name__ == "__main__":
