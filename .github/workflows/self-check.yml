@@ -9,3 +9,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: pip install numpy          # exercise the vectorised path too
       - run: python3 beal.py --self-check
+      - run: cargo build --release --locked
+      - run: ./target/release/beal --self-check
+      - run: ./target/release/magic --self-check
