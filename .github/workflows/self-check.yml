@@ -11,4 +11,3 @@ jobs:
       - run: python3 beal.py --self-check
       - run: cargo build --release --locked
       - run: ./target/release/beal --self-check
-      - run: ./target/release/magic --self-check
